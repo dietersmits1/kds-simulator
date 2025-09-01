@@ -1,0 +1,490 @@
+<!doctype html>
+<html lang="nl">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>KDS Klep Simulator — Prototype</title>
+<style>
+  :root{
+    --bg:#04121a; --card:#081827; --muted:#9fb0bd; --text:#e7f2f7;
+    --accent:#0ea5a3; --ok:#16a34a; --warn:#f59e0b; --danger:#ef4444;
+  }
+  html,body{height:100%;margin:0;font-family:Inter,system-ui,Segoe UI,Roboto,Arial;background:linear-gradient(180deg,#03121a,#071827);color:var(--text)}
+  header{display:flex;align-items:center;justify-content:space-between;padding:12px 16px}
+  h1{font-size:18px;margin:0}
+  .controls{display:flex;gap:8px;align-items:center}
+  button,select,input{background:rgba(255,255,255,0.03);border:0;color:var(--text);padding:8px 10px;border-radius:8px;cursor:pointer}
+  button.ghost{background:transparent;border:1px solid rgba(255,255,255,0.04)}
+  main{padding:12px}
+  .board{display:grid;grid-template-columns:repeat(auto-fill,minmax(360px,1fr));gap:12px}
+  .ticket{position:relative;background:linear-gradient(180deg, rgba(255,255,255,0.02), rgba(255,255,255,0.01)); border-radius:10px;padding:12px;box-shadow:0 8px 20px rgba(0,0,0,0.55); border-left:6px solid transparent; overflow:visible}
+  .ticket .top-klein-klos{position:absolute;left:50%;transform:translateX(-50%);top:-10px;width:14px;height:14px;border-radius:999px;box-shadow:0 0 0 6px rgba(0,0,0,0.25) inset}
+  .ticket .top-klein-klos.warn{background:var(--warn)}
+  .ticket .header{display:flex;justify-content:space-between;align-items:center;gap:8px}
+  .status-dot{width:14px;height:14px;border-radius:50%;background:#4b5563}
+  .status-dot.new{background:#9ca3af}
+  .status-dot.wait{background:var(--warn)}
+  .status-dot.cook{background:var(--ok)}
+  .table{font-weight:700;font-size:16px}
+  .time{font-size:12px;color:var(--muted)}
+  .sections{margin-top:10px}
+  .section{padding:10px;border-radius:8px;background:rgba(0,0,0,0.12);margin-bottom:8px;position:relative}
+  .section.locked{opacity:0.45}
+  .section .section-ready{position:absolute;right:8px;top:8px;width:20px;height:20px;border-radius:50%;background:var(--ok);display:flex;align-items:center;justify-content:center;font-size:12px}
+  .section h3{margin:0 0 6px 0;font-size:13px}
+  .dish{display:flex;justify-content:space-between;align-items:center;padding:6px 0;border-bottom:1px dashed rgba(255,255,255,0.03)}
+  .dish:last-child{border-bottom:0}
+  .dish .left{display:flex;flex-direction:column}
+  .dish .name{font-size:14px}
+  .dish .exceptions{font-size:12px;color:var(--danger)}
+  .dish .tick{width:28px;height:28px;border-radius:6px;display:flex;align-items:center;justify-content:center;background:rgba(255,255,255,0.02);cursor:pointer}
+  .dish.done .name{opacity:0.6;text-decoration:line-through}
+  .meta-row{display:flex;gap:8px;align-items:center;margin-top:8px;font-size:12px;color:var(--muted)}
+  .actions{display:flex;gap:6px;align-items:center}
+  .badge{display:inline-block;padding:4px 8px;border-radius:999px;background:rgba(255,255,255,0.02);font-size:12px;color:var(--muted)}
+  .selected{outline:3px solid rgba(14,165,163,0.08)}
+  .bigcount{font-size:24px;font-weight:700}
+  @media (max-width:860px){ .board{grid-template-columns:repeat(auto-fill,minmax(300px,1fr))} }
+</style>
+</head>
+<body>
+<header>
+  <h1>KDS — Klep Simulator (prototype)</h1>
+  <div class="controls">
+    <button id="startTrain">Start training</button>
+    <button id="stopTrain" disabled>Stop</button>
+    <label class="badge">Interval
+      <select id="intervalSelect">
+        <option value="4000">Langzaam (4s)</option>
+        <option value="2500" selected>Normaal (2.5s)</option>
+        <option value="1200">Snel (1.2s)</option>
+      </select>
+    </label>
+    <button id="newManual">Nieuwe bon</button>
+    <button id="clearDone" class="ghost">Verwijder afgehandeld</button>
+    <button id="settingsBtn" class="ghost">Instellingen</button>
+  </div>
+</header>
+
+<main>
+  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
+    <div><span class="bigcount" id="openCount">0</span> open bonnen</div>
+    <div class="meta-row">
+      <div class="badge">Oranje = in wijk (klein klos)</div>
+      <div class="badge">Groen = keuken gestart</div>
+    </div>
+  </div>
+
+  <div class="board" id="board"></div>
+</main>
+
+<!-- Settings -->
+<div id="settings" style="position:fixed;right:12px;top:64px;width:380px;background:linear-gradient(180deg,#06121a,#081827);padding:12px;border-radius:8px;box-shadow:0 14px 40px rgba(0,0,0,0.7);display:none;color:var(--text);max-height:80vh;overflow:auto">
+  <h3 style="margin:0 0 6px 0">Instellingen</h3>
+  <label style="display:block;margin-top:8px">Time scale (1 = real-time; 0.02 = compress)
+    <input id="timeScale" type="number" min="0.01" step="0.01" value="1" style="width:100%;margin-top:6px"/>
+    <div style="font-size:12px;color:var(--muted)">Tijd compressie voor training. 1 = echte minuten. 0.02 maakt 5 minuten -> 6 seconden (handig om snel te oefenen).</div>
+  </label>
+  <label style="display:block;margin-top:8px">Wachttijd (seconden) - oranje → groen (keuken start)
+    <input id="waitToKitchen" type="number" min="1" step="1" value="10" style="width:100%;margin-top:6px"/>
+    <div style="font-size:12px;color:var(--muted)">Hoe lang (sec * timescale) een ticket oranje blijft voordat keuken start. Default 10s (realistisch kort).</div>
+  </label>
+  <label style="display:block;margin-top:8px">Hoofdgerechten klaartijd (minuten)
+    <input id="mainReadyMinutes" type="number" min="1" step="1" value="5" style="width:100%;margin-top:6px"/>
+    <div style="font-size:12px;color:var(--muted)">Na keukenstart: duur waarna hoofdgerechten automatisch als klaargemeld worden (minuten * timescale).</div>
+  </label>
+
+  <label style="display:block;margin-top:8px">Friet uitsluitingen (comma separated)
+    <input id="friesExclusions" type="text" value="Broodje runderburger,Fish & Chips" style="width:100%;margin-top:6px"/>
+  </label>
+
+  <label style="display:block;margin-top:8px">Tafelnummers (comma separated)
+    <textarea id="tableList" style="width:100%;min-height:60px;margin-top:6px"></textarea>
+  </label>
+
+  <div style="margin-top:10px;display:flex;gap:8px">
+    <button id="saveSettings">Opslaan</button>
+    <button id="closeSettings" class="ghost">Sluit</button>
+  </div>
+</div>
+
+<script>
+/* ---------- DATA & STATE ---------- */
+const DEFAULT_MENU = {
+  // keep the same textual menu you provided; abbreviated here for clarity but fully usable
+  categories: {
+    "Voor": [
+      {name:"Tomatensoep", note:"kruidige stevige tomatensoep"},
+      {name:"Vissoep", note:"diverse vissoorten - schaal- en schelpdieren"},
+      {name:"Soep van de chef", note:"wisselende seizoensoep, vraag ernaar bij de bediening"},
+      {name:"Zalm in teriyaki", note:"kimchi - wakame - wasabimayo - limoenkrokant - pindakerriecrumble"},
+      {name:"Pastrami & Gamba's", note:"pastrami - gambasalade - zongedroogde tomaten - rucola - pittenmix - pesto - Parmezaanse kaas - toast"},
+      {name:"Burrata", note:"geroosterde cherrytomaten - gesuikerde walnoten - rucola - basilicummayonaise - toast"}
+    ],
+    // Hoofd contains the original Hoofd + Vis + Vega + Kinder pools (we will treat them as one pool when creating "Hoofd" section)
+    "Hoofd": [
+      {name:"Biefstuk", note:"warme groenten - keuze saus: peper / champignon / rodeport"},
+      {name:"Satespies", note:"kippendijen - satésaus - taugé - bosui - kroepoek - gefrituurde ui - keuze: friet of nasi"},
+      {name:"Mixed Grill", note:"steak - spareribs - schnitzel - kipspies - verse friet - kruidenboter - Hemelse grillsaus"},
+      {name:"Spareribs", note:"huisgemarineerd - Hemelse grillsaus - verse friet - keuze rub: barbecue of kruidenboter"},
+      {name:"Taco's Spiced Beef", note:"pikant rundvlees - mangosalsa - jalapeño - chipotlesaus - kaas - crème fraîche - verse friet"},
+      {name:"Duo van Kip", note:"butterchicken - gefrituurde kippendijfilet - frisse salade - naanbrood - verse friet"},
+      {name:"Broodje runderburger", note:"rosé gebakken - cheddar - sla - gebakken spek - zoetzure rode ui - tomaat - augurk - Hemelse grillsaus - (geen friet standaard)"},
+      {name:"Mixed Fish", note:"Hemelse gamba's - hot smoked salmon - kibbeling - frisse salade - verse friet"},
+      {name:"Fish & Chips", note:"gefrituurde, gepaneerde kabeljauwfilet - verse friet - frisse salade - vissaus"},
+      {name:"Trio van Quiche", note:"verschillende kazen - frisse salade - verse friet"},
+      {name:"Stannetje het Snackmannetje", note:"Poppetje van bitterbal, kaassoufflé, frikadel en kipvingers - mayonaise - appelmoes - friet"}
+    ],
+    "Dessert": [
+      {name:"Hemelse modder", note:"melk chocolademousse - gezoute karamel - sabayon"},
+      {name:"Hangop met Roodfruitcompote", note:"frambozensorbetijs"},
+      {name:"Aardbeiencheesecake", note:"koekbodem - witte chocolade ijs"},
+      {name:"Crème brûlée", note:"van speculoos - stroopwafelkruimels - slagroom"}
+    ]
+  }
+};
+
+let STATE = {
+  menu: JSON.parse(JSON.stringify(DEFAULT_MENU)),
+  tables: [1,2,3,4,5,6,10,11,13,14,15,16,17,21,22,23,24,25,32,33,34,101,102,103,104,105,106,107,108,111,112,113,114,115,121,122,123,124,125,203,204,205,211,212,213,214,215,216,221,222,223,224,225],
+  friesExclusions: ["Broodje runderburger","Fish & Chips"],
+  timeScale: 1,
+  waitToKitchenSec: 10,   // how many seconds (multiplied by timeScale) ticket stays orange before kitchen starts
+  mainReadyMinutes: 5     // after kitchen start, how many minutes until main dishes auto-finish (multiplied by timeScale)
+};
+
+try {
+  const saved = JSON.parse(sessionStorage.getItem('kds_state_v2'));
+  if (saved) {
+    STATE = Object.assign(STATE, saved);
+  }
+} catch(e){}
+
+/* ---------- TICKETS ---------- */
+let TICKETS = [];
+let ticketId = 1;
+
+function randChoice(arr){ return arr[Math.floor(Math.random()*arr.length)]; }
+function now(){ return Date.now(); }
+function elapsedText(ts){ const s=Math.floor((Date.now()-ts)/1000); if(s<60) return s+'s'; const m=Math.floor(s/60); if(m<60) return m+'m'; return Math.floor(m/60)+'h'; }
+
+function createTicket({table=null, includeVoor=null, includeHoofd=null, includeDessert=null, timestamp=null} = {}) {
+  if (!table) table = randChoice(STATE.tables);
+  // decide which sections appear (make realistic: hoofd almost always present)
+  if (includeVoor === null) includeVoor = Math.random() < 0.5; // ~50% have voorgerecht
+  if (includeHoofd === null) includeHoofd = true; // hoofd almost always
+  if (includeDessert === null) includeDessert = Math.random() < 0.3; // 30% dessert
+
+  const sections = {};
+  if (includeVoor) {
+    const pool = STATE.menu.categories['Voor'];
+    const n = 1 + Math.floor(Math.random()*2); // 1-2
+    sections['Voor'] = [];
+    for (let i=0;i<n;i++){
+      const d = JSON.parse(JSON.stringify(randChoice(pool)));
+      const exs = pickExceptionsForDish(d.name);
+      if (exs.length) d.exceptions = exs;
+      sections['Voor'].push(d);
+    }
+  }
+
+  if (includeHoofd) {
+    // combined pool of Hoofd + Vis + Vega + Kinder (we already put them combined in menu.Hoofd)
+    const pool = STATE.menu.categories['Hoofd'];
+    const n = 1 + Math.floor(Math.random()*3); // 1-3 hoofd items (realistisch)
+    sections['Hoofd'] = [];
+    for (let i=0;i<n;i++){
+      const d = JSON.parse(JSON.stringify(randChoice(pool)));
+      const exs = pickExceptionsForDish(d.name);
+      if (exs.length) d.exceptions = exs;
+      // auto-append "verse friet" unless excluded
+      if (!shouldExcludeFries(d.name)) {
+        if (!d.note) d.note = '';
+        if (!/verse friet/i.test(d.note)) d.note = (d.note ? d.note + ' · ' : '') + 'verse friet';
+      }
+      sections['Hoofd'].push(d);
+    }
+  }
+
+  if (includeDessert) {
+    const pool = STATE.menu.categories['Dessert'];
+    const n = 1 + Math.floor(Math.random()*1); // 1
+    sections['Dessert'] = [];
+    for (let i=0;i<n;i++){
+      const d = JSON.parse(JSON.stringify(randChoice(pool)));
+      const exs = pickExceptionsForDish(d.name);
+      if (exs.length) d.exceptions = exs;
+      sections['Dessert'].push(d);
+    }
+  }
+
+  const t = {
+    id: ticketId++,
+    table,
+    startedAt: timestamp || now(),
+    status: "wait", // wait = bediening heeft doorgedrukt (oranje small klos). after wait -> cook (green)
+    sections,
+    dishState: {}, // sec:idx -> bool
+    kitchenStartedAt: null,
+    mainAutoFinishScheduled: false
+  };
+  TICKETS.unshift(t);
+  // schedule automatic transition wait -> cook
+  scheduleWaitToCook(t);
+  renderBoard();
+  return t;
+}
+
+function pickExceptionsForDish(name){
+  const opts = ["zonder saus","extra saus","gluten-allergie","geen pinda's","extra kaas","zonder ui","medium-rare","medium","well-done","barbecue rub","kruidenboter","nasi in plaats van friet","geen frietjes","keuze: peper","keuze: champignon","keuze: rodeport"];
+  const r = Math.random();
+  if (r < 0.6) return [];
+  const count = r < 0.85 ? 1 : 2;
+  const res = [];
+  for (let i=0;i<count;i++) res.push(randChoice(opts));
+  return res;
+}
+
+function shouldExcludeFries(name){
+  for (const kw of STATE.friesExclusions) {
+    if (!kw) continue;
+    if (name.toLowerCase().includes(kw.toLowerCase())) return true;
+  }
+  // treat obvious child items by keyword 'Snackmannetje' etc
+  const lower = name.toLowerCase();
+  if (lower.includes('kinder') || lower.includes('stannetje') || lower.includes('kinder')) return true;
+  return false;
+}
+
+/* ---------- SCHEDULES ---------- */
+function scheduleWaitToCook(ticket){
+  // after waitToKitchenSec * timeScale seconds, set ticket.status = 'cook' and kitchenStartedAt
+  const seconds = Math.max(1, STATE.waitToKitchenSec) * STATE.timeScale;
+  setTimeout(()=> {
+    // mark as cook only if still in wait (not removed)
+    if (!TICKETS.find(t=>t.id===ticket.id)) return;
+    if (ticket.status === 'wait') {
+      ticket.status = 'cook';
+      ticket.kitchenStartedAt = now();
+      renderBoard();
+      // schedule main auto-finish
+      scheduleMainAutoFinish(ticket);
+    }
+  }, seconds*1000);
+}
+
+function scheduleMainAutoFinish(ticket){
+  if (ticket.mainAutoFinishScheduled) return;
+  ticket.mainAutoFinishScheduled = true;
+  const minutes = Math.max(1, STATE.mainReadyMinutes) * STATE.timeScale;
+  setTimeout(()=> {
+    // finish hoofd section dishes only if ticket still exists and kitchen started
+    if (!TICKETS.find(t=>t.id===ticket.id)) return;
+    if (ticket.status === 'cook') {
+      if (ticket.sections['Hoofd']) {
+        ticket.sections['Hoofd'].forEach((_, idx) => ticket.dishState['Hoofd:'+idx] = true);
+      }
+      // mark sections ready for Voor/Dessert if they are done already
+      checkTicketReady(ticket);
+      renderBoard();
+    }
+    ticket.mainAutoFinishScheduled = false;
+  }, minutes*60*1000);
+}
+
+/* ---------- RENDER ---------- */
+const boardEl = document.getElementById('board');
+const openCountEl = document.getElementById('openCount');
+
+function renderBoard(){
+  boardEl.innerHTML = '';
+  TICKETS.forEach(ticket => {
+    const el = document.createElement('div'); el.className='ticket';
+    // small orange klos bovenaan if status == wait
+    if (ticket.status === 'wait') {
+      const klos = document.createElement('div'); klos.className='top-klein-klos warn'; el.appendChild(klos);
+    }
+    // header
+    const header = document.createElement('div'); header.className='header';
+    const left = document.createElement('div'); left.style.display='flex'; left.style.alignItems='center'; left.style.gap='8px';
+    const dot = document.createElement('div'); dot.className='status-dot ' + (ticket.status === 'wait' ? 'wait' : (ticket.status==='cook' ? 'cook' : 'new'));
+    const tableSpan = document.createElement('span'); tableSpan.className='table'; tableSpan.textContent = 'T'+ticket.table;
+    left.appendChild(dot); left.appendChild(tableSpan);
+    const right = document.createElement('div'); right.style.textAlign='right';
+    const timeSpan = document.createElement('div'); timeSpan.className='time'; timeSpan.textContent = elapsedText(ticket.startedAt) + (ticket.kitchenStartedAt ? ' · K: '+elapsedText(ticket.kitchenStartedAt) : '');
+    right.appendChild(timeSpan);
+    header.appendChild(left); header.appendChild(right);
+    el.appendChild(header);
+
+    // sections
+    const sectionsWrap = document.createElement('div'); sectionsWrap.className='sections';
+    for (const secName of ['Voor','Hoofd','Dessert']) {
+      if (!ticket.sections[secName]) continue;
+      const secDiv = document.createElement('div'); secDiv.className='section';
+      // If hoofd should be locked until kitchen start AND kitchen hasn't started yet, mark locked
+      const isLocked = (secName === 'Hoofd') && ticket.status === 'wait';
+      if (isLocked) secDiv.classList.add('locked');
+      const secTitle = document.createElement('h3'); secTitle.textContent = secName;
+      secDiv.appendChild(secTitle);
+      // if section is fully done show a ready klosje in the middle/right
+      if (isSectionDone(ticket, secName)) {
+        const readyBadge = document.createElement('div'); readyBadge.className='section-ready'; readyBadge.textContent='✓';
+        secDiv.appendChild(readyBadge);
+      }
+      ticket.sections[secName].forEach((d, idx) => {
+        const key = secName+':'+idx;
+        const done = ticket.dishState[key] === true;
+        const dishEl = document.createElement('div'); dishEl.className='dish' + (done ? ' done' : '');
+        const leftC = document.createElement('div'); leftC.className='left';
+        const nameDiv = document.createElement('div'); nameDiv.className='name'; nameDiv.textContent = d.name;
+        leftC.appendChild(nameDiv);
+        if (d.note) {
+          const note = document.createElement('div'); note.className='small'; note.style.color='var(--muted)'; note.textContent = d.note;
+          leftC.appendChild(note);
+        }
+        if (d.exceptions && d.exceptions.length) {
+          const ex = document.createElement('div'); ex.className='exceptions'; ex.textContent = d.exceptions.join(' · ');
+          leftC.appendChild(ex);
+        }
+        const tick = document.createElement('div'); tick.className='tick'; tick.innerHTML = done ? '✓' : '';
+        tick.title = done ? 'Afgevinkt' : 'Klik om klaar te zetten';
+        // if section is locked, clicking should not toggle items (they're not started yet)
+        tick.addEventListener('click', (ev) => {
+          ev.stopPropagation();
+          if (isLocked) {
+            alert('Hoofdgerechten zijn nog niet vrijgegeven door wijk (oranje)\nWacht tot de keukenen start (groen).');
+            return;
+          }
+          ticket.dishState[key] = !ticket.dishState[key];
+          checkTicketReady(ticket);
+          renderBoard();
+        });
+        dishEl.appendChild(leftC); dishEl.appendChild(tick); secDiv.appendChild(dishEl);
+      });
+      sectionsWrap.appendChild(secDiv);
+    }
+    el.appendChild(sectionsWrap);
+
+    // meta/actions
+    const meta = document.createElement('div'); meta.className='meta-row';
+    const actions = document.createElement('div'); actions.className='actions';
+    // manual controls for trainer use
+    const btnWijk = document.createElement('button'); btnWijk.textContent = ticket.status === 'wait' ? 'Terug naar nieuw' : 'Markeer in wijk'; btnWijk.className='ghost';
+    btnWijk.addEventListener('click',(ev)=>{ ev.stopPropagation(); ticket.status = (ticket.status==='wait') ? 'new' : 'wait'; if (ticket.status==='wait') scheduleWaitToCook(ticket); renderBoard();});
+    const btnKitchen = document.createElement('button'); btnKitchen.textContent = ticket.status === 'cook' ? 'Stop keuken' : 'Forceer keuken start';
+    btnKitchen.addEventListener('click',(ev)=>{ ev.stopPropagation(); if (ticket.status==='cook'){ ticket.status='new'; ticket.kitchenStartedAt=null; } else { ticket.status='cook'; ticket.kitchenStartedAt = now(); scheduleMainAutoFinish(ticket); } renderBoard();});
+    const btnClear = document.createElement('button'); btnClear.textContent = 'Alles afvinken'; btnClear.addEventListener('click',(ev)=>{ ev.stopPropagation(); for (const sec of Object.keys(ticket.sections)) ticket.sections[sec].forEach((_,i)=> ticket.dishState[sec+':'+i]=true); checkTicketReady(ticket); renderBoard();});
+    const btnRemove = document.createElement('button'); btnRemove.textContent = 'Verwijder'; btnRemove.className='ghost'; btnRemove.addEventListener('click',(ev)=>{ ev.stopPropagation(); TICKETS = TICKETS.filter(t=>t.id!==ticket.id); renderBoard();});
+    actions.appendChild(btnWijk); actions.appendChild(btnKitchen); actions.appendChild(btnClear); actions.appendChild(btnRemove);
+    meta.appendChild(actions);
+    el.appendChild(meta);
+
+    // border color logic: green if fully done, orange if partial done, neutral otherwise
+    if (isTicketCompletelyDone(ticket)) el.style.borderLeftColor = 'var(--ok)';
+    else if (isTicketPartiallyDone(ticket)) el.style.borderLeftColor = 'var(--warn)';
+
+    boardEl.appendChild(el);
+  });
+
+  openCountEl.textContent = TICKETS.length;
+}
+
+/* ---------- helpers ---------- */
+function isTicketCompletelyDone(ticket){
+  for (const [sec, dishes] of Object.entries(ticket.sections)) {
+    for (let i=0;i<dishes.length;i++){
+      if (!ticket.dishState[sec+':'+i]) return false;
+    }
+  }
+  return true;
+}
+function isTicketPartiallyDone(ticket){
+  let total=0, done=0;
+  for (const [sec, dishes] of Object.entries(ticket.sections)) {
+    for (let i=0;i<dishes.length;i++){ total++; if (ticket.dishState[sec+':'+i]) done++; }
+  }
+  return done>0 && done<total;
+}
+function isSectionDone(ticket, sec){
+  const dishes = ticket.sections[sec] || [];
+  for (let i=0;i<dishes.length;i++) if (!ticket.dishState[sec+':'+i]) return false;
+  return dishes.length>0;
+}
+function checkTicketReady(ticket){
+  if (isTicketCompletelyDone(ticket)) ticket.readyAt = now();
+  else ticket.readyAt = null;
+}
+
+/* ---------- TRAINER ---------- */
+let trainerInterval = null;
+let trainerMs = parseInt(document.getElementById('intervalSelect').value,10);
+document.getElementById('startTrain').addEventListener('click', ()=>{
+  document.getElementById('startTrain').disabled=true; document.getElementById('stopTrain').disabled=false;
+  trainerMs = parseInt(document.getElementById('intervalSelect').value,10);
+  trainerInterval = setInterval(()=> createTicket(), trainerMs);
+});
+document.getElementById('stopTrain').addEventListener('click', ()=>{
+  document.getElementById('startTrain').disabled=false; document.getElementById('stopTrain').disabled=true;
+  clearInterval(trainerInterval); trainerInterval=null;
+});
+document.getElementById('intervalSelect').addEventListener('change',(e)=> { trainerMs = parseInt(e.target.value,10); if (trainerInterval){ clearInterval(trainerInterval); trainerInterval = setInterval(()=> createTicket(), trainerMs);} });
+
+/* manual new */
+document.getElementById('newManual').addEventListener('click', ()=>{
+  const table = prompt('Tafelnummer (leeg = random):','');
+  const includeVoor = confirm('Voorgerecht toevoegen? (OK = ja / Cancel = nee)');
+  const includeDessert = confirm('Nagerecht toevoegen? (OK = ja / Cancel = nee)');
+  createTicket({table: table?table:null, includeVoor, includeDessert});
+});
+
+/* clear done */
+document.getElementById('clearDone').addEventListener('click', ()=> { TICKETS = TICKETS.filter(t => !isTicketCompletelyDone(t)); renderBoard(); });
+
+/* settings UI */
+const settingsEl = document.getElementById('settings');
+document.getElementById('settingsBtn').addEventListener('click', ()=> {
+  settingsEl.style.display = settingsEl.style.display === 'none' ? 'block' : 'none';
+  document.getElementById('tableList').value = STATE.tables.join(',');
+  document.getElementById('friesExclusions').value = STATE.friesExclusions.join(',');
+  document.getElementById('timeScale').value = STATE.timeScale;
+  document.getElementById('waitToKitchen').value = STATE.waitToKitchenSec;
+  document.getElementById('mainReadyMinutes').value = STATE.mainReadyMinutes;
+});
+document.getElementById('closeSettings').addEventListener('click', ()=> settingsEl.style.display='none');
+document.getElementById('saveSettings').addEventListener('click', ()=>{
+  STATE.timeScale = parseFloat(document.getElementById('timeScale').value) || 1;
+  STATE.waitToKitchenSec = parseInt(document.getElementById('waitToKitchen').value,10) || 10;
+  STATE.mainReadyMinutes = parseInt(document.getElementById('mainReadyMinutes').value,10) || 5;
+  STATE.friesExclusions = document.getElementById('friesExclusions').value.split(',').map(s=>s.trim()).filter(Boolean);
+  STATE.tables = document.getElementById('tableList').value.split(',').map(s=> parseInt(s,10)).filter(Boolean);
+  sessionStorage.setItem('kds_state_v2', JSON.stringify({
+    timeScale: STATE.timeScale,
+    waitToKitchenSec: STATE.waitToKitchenSec,
+    mainReadyMinutes: STATE.mainReadyMinutes,
+    friesExclusions: STATE.friesExclusions,
+    tables: STATE.tables
+  }));
+  alert('Instellingen opgeslagen (sessie).');
+  settingsEl.style.display='none';
+});
+
+/* optional: refresh timers */
+setInterval(renderBoard, 1000);
+
+/* seed a few tickets */
+for (let i=0;i<3;i++) createTicket();
+
+/* persist minimal state on unload */
+window.addEventListener('beforeunload', ()=> {
+  sessionStorage.setItem('kds_state_v2', JSON.stringify({
+    timeScale: STATE.timeScale,
+    waitToKitchenSec: STATE.waitToKitchenSec,
+    mainReadyMinutes: STATE.mainReadyMinutes,
+    friesExclusions: STATE.friesExclusions,
+    tables: STATE.tables
+  }));
+});
+
+</script>
+</body>
+</html>
